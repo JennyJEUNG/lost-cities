@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>로스트시티 점수 계산기</title>
+<meta name="claude:search" content="보드게임 로스트시티의 두 사람 점수를 계산하는 앱. 탐험 색깔별로 x2 연구카드와 숫자 카드를 누르면 점수가 바로 나오고 라운드별 합계를 기록한다. Lost Cities score calculator.">
+<style>
+:root{--bg:#e9e4d6;--panel:#f8f5ec;--ink:#22302b;--mute:#66716b;--line:#c9c1ab;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17211e;--panel:#212e2a;--ink:#ece7d8;--mute:#9ba8a1;--line:#3c4c46;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#17211e;--panel:#212e2a;--ink:#ece7d8;--mute:#9ba8a1;--line:#3c4c46;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:1.25rem;margin:0 0 12px}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;cursor:pointer;min-height:40px}
+.players{display:grid;grid-template-columns:1fr 1fr;gap:8px;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:8px 0;z-index:2}
+.p{background:var(--panel);border:2px solid var(--line);border-radius:12px;padding:8px;text-align:center;cursor:pointer}
+.p.on{border-color:var(--ink)}
+.p input{width:100%;border:0;background:none;text-align:center}
+.p b{display:block;font-size:2.2rem;line-height:1.2}
+.p small{color:var(--mute)}
+.ex{background:var(--panel);border-left:10px solid var(--c);border-radius:10px;padding:10px;margin:10px 0}
+.head{display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px}
+.cards{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
+.cards button{padding:0}
+.cards button[aria-pressed="true"]{background:var(--c);border-color:var(--c);color:#fff;font-weight:700}
+.info{color:var(--mute);font-size:.85rem;margin-top:6px}
+.actions{display:flex;gap:8px;margin:14px 0;flex-wrap:wrap}
+.actions button{flex:1;padding:0 10px}
+table{width:100%;border-collapse:collapse;text-align:center}
+td,th{border-bottom:1px solid var(--line);padding:6px}
+label{display:block;color:var(--mute);margin-top:12px}
+[hidden]{display:none}
+.name{display:block;width:100%;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+.big{width:100%;min-height:60px;margin-top:14px;font-size:1.15rem;font-weight:700}
+.back{padding:0 12px}
+</style>
+</head>
+<body>
+<main>
+<h1>로스트시티 점수 계산기</h1>
+<section id="home">
+<label>플레이어 1 이름<input class="name" data-name="0" maxlength="10"></label>
+<label>플레이어 2 이름<input class="name" data-name="1" maxlength="10"></label>
+<button class="big" id="start">게임 시작하기</button>
+<button class="big" id="openlog">승패 점수 기록 보기</button>
+</section>
+<section id="log" hidden><button class="back">처음 화면</button><div id="games"></div></section>
+<section id="game" hidden>
+<button class="back">처음 화면</button>
+<div class="players" id="players"></div>
+<div id="list"></div>
+<div class="actions">
+<button id="save">라운드 저장</button>
+<button id="clear">카드 비우기</button>
+<button id="undo">마지막 라운드 삭제</button>
+<button id="reset">새 게임</button>
+</div>
+<p id="result" role="status" style="font-size:1.4rem;font-weight:700;text-align:center"></p>
+<table id="hist"></table>
+</section>
+</main>
+<script>
+const COLORS=[["노랑","#a87b00"],["하늘","#1c83ad"],["보라","#74489d"],["초록","#2d7d46"],["주황","#c25a12"]];
+const blank=()=>[0,1].map(()=>COLORS.map(()=>({w:0,n:[]})));
+let S={names:["나","상대"],cur:0,six:false,hand:blank(),rounds:[]};
+try{const v=JSON.parse(localStorage.getItem("lc"));if(v&&v.hand)S=v}catch(e){}
+S.games=S.games||[];
+function record(){
+  S.gid=Date.now();
+  S.games.push({id:S.gid,date:new Date().toLocaleDateString("ko-KR"),names:[...S.names],rounds:S.rounds.map(r=>[...r])});
+}
+const $=id=>document.getElementById(id);
+const persist=()=>{try{localStorage.setItem("lc",JSON.stringify(S))}catch(e){}};
+function score(e){
+  const count=e.w+e.n.length;
+  if(!count)return 0;
+  return (e.n.reduce((a,b)=>a+b,0)-20)*(1+e.w)+(count>=8?20:0);
+}
+const used=()=>COLORS.length;
+const total=p=>S.hand[p].slice(0,used()).reduce((a,e)=>a+score(e),0);
+const sum=p=>S.rounds.reduce((a,r)=>a+r[p],0);
+function totals(){
+  [0,1].forEach(p=>{$("t"+p).textContent=total(p);$("s"+p).textContent="누적 "+sum(p)});
+}
+function render(){
+  $("players").innerHTML=[0,1].map(p=>`<div class="p ${S.cur===p?"on":""}" data-p="${p}" tabindex="0"><span data-name="${p}"></span><b id="t${p}"></b><small id="s${p}"></small></div>`).join("");
+  document.querySelectorAll("span[data-name]").forEach(i=>i.textContent=S.names[i.dataset.name]);
+  $("list").innerHTML=S.hand[S.cur].slice(0,used()).map((e,c)=>{
+    const [name,col]=COLORS[c],count=e.w+e.n.length;
+    let h=`<section class="ex" style="--c:${col}"><div class="head"><span>${name}</span><span>${score(e)}점</span></div><div class="cards">`;
+    h+=`<button data-w="${c}" aria-pressed="${e.w>0}" aria-label="연구카드 ${e.w}장">🤝${e.w}</button>`;
+    for(let n=2;n<=10;n++)h+=`<button data-c="${c}" data-n="${n}" aria-pressed="${e.n.includes(n)}">${n}</button>`;
+    return h+`</div><div class="info">카드 ${count}장${count>=8?", 보너스 +20":""}</div></section>`;
+  }).join("");
+  $("hist").innerHTML=S.rounds.length?`<tr><th>라운드</th><th id="h0"></th><th id="h1"></th></tr>`+S.rounds.map((r,i)=>`<tr><td>${i+1}</td><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(""):"";
+  if(S.rounds.length)[0,1].forEach(p=>$("h"+p).textContent=S.names[p]);
+  const n=S.rounds.length;
+  $("save").disabled=n>=3;
+  $("save").textContent=n>=3?"3라운드 종료":(n+1)+"라운드 저장";
+  if(n)$("hist").insertAdjacentHTML("beforeend",`<tr><th>합계</th><th>${sum(0)}</th><th>${sum(1)}</th></tr>`);
+  $("result").textContent=n<3?"":sum(0)===sum(1)?"무승부":S.names[sum(0)>sum(1)?0:1]+" 승리";
+  totals();persist();
+}
+document.addEventListener("click",ev=>{
+  const t=ev.target,d=t.dataset,h=S.hand[S.cur];
+  if(d.w!==undefined){h[d.w].w=(h[d.w].w+1)%4;render()}
+  else if(d.n){const e=h[d.c],n=+d.n;e.n=e.n.includes(n)?e.n.filter(x=>x!==n):[...e.n,n];render()}
+  else if(t.closest(".p")&&t.tagName!=="INPUT"){S.cur=+t.closest(".p").dataset.p;render()}
+});
+document.addEventListener("input",ev=>{const p=ev.target.dataset.name;if(p!==undefined){S.names[p]=ev.target.value;const h=$("h"+p);if(h)h.textContent=ev.target.value;persist()}});
+$("save").onclick=()=>{S.rounds.push([total(0),total(1)]);S.hand=blank();S.cur=0;if(S.rounds.length===3)record();render()};
+$("clear").onclick=()=>{S.hand=blank();render()};
+$("undo").onclick=()=>{S.games=S.games.filter(g=>g.id!==S.gid);delete S.gid;S.rounds.pop();render()};
+let armed;
+$("reset").onclick=e=>{
+  const b=e.target;
+  if(!armed){b.textContent="한 번 더 누르면 초기화";armed=setTimeout(()=>{armed=0;b.textContent="새 게임"},3000);return}
+  clearTimeout(armed);armed=0;b.textContent="새 게임";S.hand=blank();S.rounds=[];delete S.gid;S.cur=0;render();
+};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>"&#"+c.charCodeAt(0)+";");
+function show(id){
+  ["home","log","game"].forEach(x=>$(x).hidden=x!==id);
+  document.querySelectorAll("input.name").forEach(i=>i.value=S.names[i.dataset.name]);
+  $("start").textContent=S.rounds.length>0&&S.rounds.length<3?"게임 이어서 하기":"게임 시작하기";
+  scrollTo(0,0);
+}
+function showLog(){
+  const wins={};
+  const items=[...S.games].reverse().map(g=>{
+    const t=[0,1].map(p=>g.rounds.reduce((a,r)=>a+r[p],0));
+    const w=t[0]===t[1]?null:g.names[t[0]>t[1]?0:1];
+    if(w!==null)wins[w]=(wins[w]||0)+1;
+    return `<div class="ex" style="--c:var(--line)"><div class="head"><span>${w===null?"무승부":esc(w)+" 승리"}</span><span>${g.date}</span></div>${[0,1].map(p=>`<div>${esc(g.names[p])} ${t[p]}점 <span class="info">(${g.rounds.map(r=>r[p]).join(", ")})</span></div>`).join("")}</div>`;
+  }).join("");
+  const tally=Object.entries(wins).map(([n,c])=>esc(n)+" "+c+"승").join(", ");
+  $("games").innerHTML=items?`<p><b>${tally}</b></p>`+items:"<p>아직 기록이 없어요. 3라운드를 저장하면 여기에 남아요.</p>";
+  show("log");
+}
+$("start").onclick=()=>{
+  S.names=S.names.map((n,i)=>n.trim()||["나","상대"][i]);
+  if(S.rounds.length>=3){S.rounds=[];S.hand=blank();delete S.gid;S.cur=0}
+  render();show("game");
+};
+$("openlog").onclick=showLog;
+document.querySelectorAll(".back").forEach(b=>b.onclick=()=>show("home"));
+if(S.rounds.length===3&&!S.gid)record();
+render();show("home");
+</script>
+</body>
+</html>
