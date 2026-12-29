@@ -13,6 +13,7 @@
 3. 라운드가 끝나면 저장합니다.
 
 ## 홈화면에 추가하기
+계산기 주소 : https://jennyjeung.github.io/lost-cities/
 - 아이폰
   1. Safari 에서 계산기 주소 열기
   2. 공유버튼 선택
